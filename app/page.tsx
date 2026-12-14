@@ -12,6 +12,8 @@ type Note = {
   created_at: string
 }
 
+type SearchParams = Promise<{ q?: string }>
+
 async function signout() {
   'use server'
 
@@ -109,19 +111,26 @@ async function deleteNote(formData: FormData) {
   revalidatePath('/')
 }
 
-async function NotesDashboard() {
+async function NotesDashboard({ searchParams }: { searchParams:SearchParams }) {
+  const{ q } = await searchParams
+  const query = q?.trim() || ''
   const supabase = await createClient()
 
   const {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const { data: notes, error } = await supabase
+  let notesQuery = supabase
     .from('notes')
     .select('id, title, content, created_at')
     .order('created_at', { ascending: false })
 
-  const typedNotes = (notes ?? []) as Note[]
+    if (query) {
+      notesQuery = notesQuery.or('title.ilike.%${query}%,content.ilike.%${query}%')
+    }
+  const { data: notes,error } = await notesQuery
+
+  const typedNotes = (notes ?? [] as Note[])
 
   return (
     <div className="space-y-6">
@@ -152,6 +161,31 @@ async function NotesDashboard() {
         )}
       </header>
 
+
+<form method="GET" className="flex gap-2">
+ <input
+   name="q"
+   type="search"
+   defaultValue={query}
+   placeholder="Search notes..."
+   className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-black focus:outline-none focus:ring-1 focus:ring-black"
+  />
+  <button
+    type="submit"
+    className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover bg-gray-800"
+  >
+Search
+</button>
+{query && (
+  <Link
+   href="/"
+   className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover bg-gray-50"
+ >
+Clear
+</Link>
+)}
+</form>
+
       {error ? (
         <p className="rounded-md bg-red-50 p-3 text-sm text-red-600">
           Failed to load notes: {error.message}
@@ -161,7 +195,7 @@ async function NotesDashboard() {
           No notes yet. Add one above to get started.
         </p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {typedNotes.map((note) => (
             <li
               key={note.id}
@@ -173,6 +207,9 @@ async function NotesDashboard() {
                   {note.content && (
                     <p className="mt-1 text-sm text-gray-600">{note.content}</p>
                   )}
+                  <p className="mt-2 text-xs text-gray-400">
+                    {new Date(note.created_at).toLocaleDateString()}
+                  </p>
                 </div>
 
                 <form action={deleteNote}>
@@ -243,9 +280,9 @@ async function NotesDashboard() {
   )
 }
 
-export default function HomePage() {
+export default function HomePage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <main className="mx-auto min-h-screen max-w-2xl space-y-6 px-4 py-8">
+    <main className="mx-auto min-h-screen max-w-4xl space-y-6 px-4 py-8">
       <form
         action={addNote}
         className="space-y-3 rounded-lg border bg-white p-4 shadow-sm"
@@ -296,7 +333,7 @@ export default function HomePage() {
           <p className="text-sm text-gray-400">Loading dashboard...</p>
         }
       >
-        <NotesDashboard />
+        <NotesDashboard searchParams={searchParams} />
       </Suspense>
     </main>
   )
